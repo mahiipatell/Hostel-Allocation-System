@@ -19,9 +19,13 @@ let state = null;            // latest answer from the engine
 let csv = '';                // the student list, kept so a session can be reopened
 let isSample = false;
 let roster = { count: 0, problems: [] };
-let setup = { floors: 2, rooms: 12, seats: [28, 12, 20], reserved: [6, 3, 4], hours: 24 };
+const firstSetup = () => ({ floors: 2, rooms: 12, seats: [28, 12, 20], reserved: [6, 3, 4], hours: 24 });
+let setup = firstSetup();
+let shortlists = {};          // MIS number -> up to 3 rooms, saved by students before their turn
+let fresh = false;            // true while the start screen shows a demo nobody has touched yet
 let saved = true;
-const ui = { view: 'setup', step: 3, student: 0, room: 0, picked: [], floor: 1, search: '', mis: '', tries: 3, problem: '', message: null, moving: false };
+const SHORTLIST = 3;
+const ui = { view: 'start', step: 3, student: 0, room: 0, picked: [], floor: 1, search: '', mis: '', tries: 3, problem: '', message: null, moving: false };
 
 /* ---------- small helpers ---------- */
 
@@ -46,7 +50,13 @@ const button = (text, action, { value = '', main = false, disabled = false, wide
   `<button type="button" id="${id}" class="button${main ? ' main' : ''}${wide ? ' full-width' : ''}" data-do="${action}" data-value="${value}"${disabled ? ' disabled' : ''}>${pic && icon(pic)}${text}</button>`;
 const link = (text, action, value = '') => `<button type="button" id="${action}-${value}" class="link" data-do="${action}" data-value="${value}">${text}</button>`;
 const smallLink = (...args) => link(...args).replace('class="link"', 'class="link small"');
-const header = (right) => `<header class="top"><div class="brand">Hostel allocation</div><div class="row">${right}</div></header>`;
+const header = (right, role = '') => `<header class="top"><button type="button" id="start" class="brand" data-do="intro">Hostel allocation</button><div class="row">${right}</div></header>${role}`;
+// Says whose screen this is, on every screen. One person plays both parts in the demo.
+const roleBar = (who, switchTo) => `<div class="role"><span>${who}</span>${switchTo}</div>`;
+const asAdmin = () => roleBar('You’re the <b>admin</b>, the hostel office', state.next ? smallLink('Switch to student', 'beStudent') : '');
+const asStudent = (s) => roleBar(s ? `You’re <b>${first(s)}</b>, ranked ${nth(s.id)}` : 'You’re <b>a student</b>', smallLink('Switch to admin', 'dashboard'));
+const ahead = (s) => state.students.filter((x) => x.id < s.id && x.status === STATUS.pending).length + (state.next && student(state.next).status === STATUS.waiting ? 1 : 0);
+const shortlist = (s) => (shortlists[s.mis] || []).filter((no) => Math.floor(no / 100) <= state.floors && no % 100 <= state.rooms);
 const title = (text) => `<h1 tabindex="-1">${text}</h1>`;
 const message = () => ui.message ? `<div class="message${ui.message.bad ? ' bad' : ''}"><span class="done${ui.message.bad ? ' bad' : ''}">${icon(ui.message.bad ? 'alert' : 'check')}</span><span>${ui.message.text}</span></div>` : '';
 
@@ -78,6 +88,30 @@ const freeTag = (n) => `${n} free`;
 
 const screens = {};
 
+screens.start = () => `${header('')}<main><section class="panel">
+    <div class="stack wide">${title('Fair hostel rooms, one student at a time')}<p class="soft">Students are ranked within their own branch. In that order, each one picks a room on the floor plan and invites roommates.</p></div>
+    <div class="stack" style="gap:12px">${fresh || state.next ? button(fresh ? 'Try as a student' : 'Continue as a student', 'beStudent', { main: true, wide: true }) : ''}
+      <p class="small soft">${state.next ? `It’s ${first(student(state.next))}’s turn. Pick a room and invite a friend.` : 'Every student in this session has been called.'}</p>
+      ${button(fresh ? 'Try as the admin' : 'Continue as the admin', 'dashboard', { wide: true })}
+      <p class="small soft">Run the hostel office: call students, swap rooms and watch seats fill.</p></div>
+    <div class="stack" style="gap:0">${state.next ? link('See the wait before your turn', 'peek') : ''}${fresh ? '' : link('Start a fresh demo', 'askDemo')}${link('Set up my own hostel', 'own')}</div>
+    ${isSample ? '<p class="small soft">All students here are made up.</p>' : ''}</section>
+    <section class="view">${plan(state, adminRoom, [['t', 'Taken'], ['h', 'Held for a roommate'], ['f', 'Free']], false)}</section></main>`;
+
+screens.queue = () => {
+  const me = student(ui.student), before = ahead(me), mine = shortlist(me);
+  const look = (no) => {
+    const free = freeBeds(no), saved = mine.includes(no);
+    return { off: !saved && (!free || mine.length === SHORTLIST), look: saved ? 'selected' : free ? '' : 'none', tag: saved ? 'Saved' : free ? freeTag(free) : 'Full', say: `${saved ? 'on your shortlist, ' : ''}${free ? freeTag(free) : 'full'}`, beds: ('t'.repeat(BEDS - free) + 'fff').slice(0, BEDS) };
+  };
+  return `${header('', asStudent(me))}<main><section class="panel"><div class="mine sky"><div><div>${before === 1 ? 'Person' : 'People'} ahead of you</div><div class="big">${before}</div></div></div>
+    <div class="stack">${title(before ? `Not long now, ${first(me)}` : `You’re next, ${first(me)}`)}<p class="soft">While you wait, save up to ${SHORTLIST} rooms you like. They’ll be ready when you’re called.</p></div>
+    <div class="stack only-wide"><h2>Your shortlist, ${mine.length} of ${SHORTLIST}</h2>${mine.length ? `<div class="card list">${mine.map((no) => `<div class="between"><div><div class="strong">Room ${no}</div><div class="small soft">${freeBeds(no) ? freeTag(freeBeds(no)) : 'Full now'}</div></div>${smallLink('Remove', 'save', no)}</div>`).join('')}</div>` : '<p class="soft">Select a room on the plan to save it.</p>'}
+    <p class="small soft">Saving a room doesn’t hold it. Someone ahead of you can still take it.</p></div></section>
+    <section class="view">${plan(state, look, [['t', 'Taken'], ['f', 'Free']], true)}</section>
+    <div class="dock only-phone"><div class="strong">${mine.length ? `Saved: ${mine.join(', ')}` : 'Tap a room to save it'}</div><div class="small soft">${mine.length} of ${SHORTLIST}. Saving doesn’t hold a room.</div></div></main>`;
+};
+
 function setupProblems() {
   const bad = setup.seats.map((s, i) => (setup.reserved[i] > s ? `${BRANCHES[i]} has ${plural(s, 'seat')}, so reserved can be ${s} at most.` : ''));
   return { bad, general: bad.some(Boolean) ? '' : engine.check(setup) };
@@ -106,7 +140,7 @@ screens.setup = () => {
     ? `<div class="card active stack wide"><div><h2>${name}</h2><p class="small soft">${sum}</p></div>${body()}</div>`
     : `<div class="card step"><span class="done${ok ? '' : ' bad'}">${icon(ok ? 'check' : 'alert')}</span><div><div class="strong">${name}</div><div class="small soft">${sum}</div></div>${smallLink('Edit', 'step', i + 1)}</div>`)).join('');
   const ready = roster.count > 0 && !general && !bad.some(Boolean);
-  return `${header('')}<main><section class="panel">${title('Set up the hostel')}<div class="stack">${list}</div>
+  return `${header('', roleBar('You’re the <b>admin</b>, the hostel office', ''))}<main><section class="panel">${title('Set up the hostel')}<div class="stack">${list}</div>
     ${button('Start allocation', 'start', { main: true, wide: true, disabled: !ready })}</section>
     <section class="view">${plan(setup, () => ({ look: '', tag: '3 free', beds: 'fff' }), [['f', 'Free bed']], false)}</section></main>`;
 };
@@ -121,8 +155,10 @@ function adminRoom(no) {
 
 function nextCard(calm) {
   const next = state.next && student(state.next);
+  const soon = state.students.filter((s) => s.status === STATUS.pending && s.id !== state.next).slice(0, 3);
   if (next) {
-    return `<div class="card active stack wide"><div><div class="small soft">${next.status === STATUS.waiting ? 'From the waiting list' : 'Next in line'}</div><div class="name">${esc(next.name)}</div><div class="soft">${about(next)}</div></div>${button(`Call ${first(next)}`, 'call', { value: next.id, main: !calm, wide: true })}</div>`;
+    return `<div class="card active stack wide"><div><div class="small soft">${next.status === STATUS.waiting ? 'From the waiting list' : 'Next in line'}</div><div class="name">${esc(next.name)}</div><div class="soft">${about(next)}</div></div><div class="row nowrap">${button(`Call ${first(next)}`, 'call', { value: next.id, main: !calm, wide: true })}${button('Not here', 'skip', { value: next.id })}</div>
+      ${soon.length ? `<div><div class="small soft">Coming up</div>${soon.map((s) => `<div class="between"><span>${esc(s.name)} <span class="soft">${nth(s.id)}</span></span>${smallLink('See their screen', 'peek', s.id)}</div>`).join('')}</div>` : ''}</div>`;
   }
   if (state.waiting.length && !state.finalRound) {
     return `<div class="card active stack wide"><div><h2>Everyone has been called</h2><p class="soft">${plural(state.waiting.length, 'student is', 'students are')} still waiting. The final round lets them use seats left over in other branches. Reserved seats stay with reserved students.</p></div>${button('Open the final round', 'finalRound', { main: !calm, wide: true })}</div>`;
@@ -147,7 +183,7 @@ screens.dashboard = () => {
   const parts = [[have, '#afa1db'], [state.waiting.length, '#f0afa5'], [no + skipped, '#a9cbe8'], [calling, 'rgba(255,255,255,.8)']];
   const again = state.students.filter((s) => s.status === STATUS.skipped || s.status === STATUS.declined);
   const calm = ui.picked.length === 2;
-  return `${header(`${button('Undo', 'undo', { pic: 'undo', disabled: !state.undo })}<span class="only-wide">${button('Export', 'export', { pic: 'download' })}</span>`)}
+  return `${header(`${button('Undo', 'undo', { pic: 'undo', disabled: !state.undo })}<span class="only-wide">${button('Export', 'export', { pic: 'download' })}</span>`, asAdmin())}
   <main><section class="panel"><div class="only-phone">${message()}</div><div class="stack wide">${title(`${have} of ${total} have a room`)}<div class="progress" aria-hidden="true">${parts.filter((p) => p[0]).map(([n, c]) => `<i style="flex:${n};background:${c}"></i>`).join('')}</div>
     <p class="soft">${calling} to call, ${state.waiting.length} waiting, ${no} said no${skipped ? `, ${skipped} skipped` : ''}</p></div>
     ${nextCard(calm)}
@@ -163,8 +199,6 @@ screens.dashboard = () => {
     <p class="small soft">Select a room to see who lives there. Select two to swap them.</p></section></main>`;
 };
 
-const adminLink = () => link('Admin', 'dashboard');
-
 function misForm(text, action) {
   const sample = isSample && action === 'confirm' ? student(ui.student).mis : '';
   return `<form class="stack wide" data-submit="${action}"><div class="stack"><label for="mis" class="strong">MIS number</label>
@@ -174,9 +208,9 @@ function misForm(text, action) {
     ${sample ? `<p class="small soft">This is a made-up student. ${smallLink(`Fill in ${sample}`, 'fillMis')}</p>` : ''}`;
 }
 
-screens.confirm = () => `${header(adminLink())}<main class="single"><div class="stack">${title(`Hello, ${first(student(ui.student))}`)}<p class="soft">Enter your MIS number to choose your room.</p></div>${misForm('Continue', 'confirm')}</main>`;
+screens.confirm = () => `${header('', asStudent(student(ui.student)))}<main class="single"><div class="stack">${title(`Hello, ${first(student(ui.student))}`)}<p class="soft">The hostel office has called you. Enter your MIS number to choose your room.</p></div>${misForm('Continue', 'confirm')}</main>`;
 
-screens.lookup = () => `${header(adminLink())}<main class="single"><div class="stack">${title('Find your room')}<p class="soft">Enter your MIS number to see your room or your place in line.</p></div>${misForm('Find my room', 'find')}</main>`;
+screens.lookup = () => `${header('', asStudent())}<main class="single"><div class="stack">${title('Find your room')}<p class="soft">Enter your MIS number to see your room or your place in line.</p></div>${misForm('Find my room', 'find')}</main>`;
 
 function studentRoom(me) {
   return (no) => {
@@ -197,12 +231,14 @@ function studentRoom(me) {
 screens.choose = () => {
   const me = student(ui.student);
   const invites = state.holds.filter((h) => h.id === me.id);
+  const liked = ui.moving ? [] : shortlist(me);
   const go = button(ui.room ? `Take room ${ui.room}` : 'Pick a room first', 'take', { main: true, wide: true, disabled: !ui.room, id: 'take' });
-  return `${header(`<span class="strong">${esc(me.name)}</span>`)}<main><section class="panel">
+  return `${header('', asStudent(me))}<main><section class="panel">
     <div class="stack">${title(ui.moving ? 'Choose a different room' : `Choose your room, ${first(me)}`)}<p class="soft">${ui.moving ? `You keep room ${me.room} until you take another one. Your invitations to roommates will be withdrawn.` : invites.length ? 'Accept an invitation, or pick any room with a free bed.' : 'Pick any room with a free bed.'}</p>
       <details><summary>How was I ranked?</summary><p class="small soft">You’re ${nth(me.id)} of ${state.students.length}. Your CGPA is ${me.cgpa.toFixed(2)} and the ${BRANCHES[me.branch]} average is ${me.average.toFixed(2)}. Everyone is compared with their own branch, so stricter marking in one branch doesn’t hold anyone back.</p></details></div>
     ${message()}
     ${invites.length ? `<div class="stack" style="gap:12px"><h2>Invited to</h2>${invites.map((h) => `<button type="button" id="invite-${h.room}" class="invitation" data-do="room" data-value="${h.room}" aria-pressed="${ui.room === h.room}"><span><span class="name" style="font-size:20px;line-height:26px">Room ${h.room}</span><span class="soft">with ${esc(student(h.by).name)}</span></span><span class="small soft">${timeLeft(h)}</span></button>`).join('')}</div>` : ''}
+    ${liked.length ? `<div class="stack" style="gap:12px"><h2>Your shortlist</h2>${liked.map((no) => { const ok = engine.canTake(me.id, no); return `<button type="button" id="liked-${no}" class="invitation plain" data-do="room" data-value="${no}" aria-pressed="${ui.room === no}"${ok ? '' : ' disabled'}><span class="strong">Room ${no}</span><span class="small soft">${ok ? freeTag(Math.max(1, freeBeds(no))) : 'Full now'}</span></button>`; }).join('')}</div>` : ''}
     <div class="stack only-wide" style="gap:14px"><div style="display:grid">${go}</div>${ui.moving ? link('Keep my room', 'home') : link('I don’t need a room', 'decline')}</div></section>
     <section class="view">${plan(state, studentRoom(me), [['y', 'For you'], ['t', 'Taken'], ['f', 'Free']], true)}<div class="only-phone">${ui.moving ? link('Keep my room', 'home', 'phone') : link('I don’t need a room', 'decline', 'phone')}</div></section>
     <div class="dock only-phone">${go.replace('id="take"', 'id="take-phone"')}</div></main>`;
@@ -232,7 +268,7 @@ function results(me) {
 screens.roommates = () => {
   const me = student(ui.student);
   const more = canInvite(me);
-  return `${header(`<span class="strong">${esc(me.name)}</span>`)}<main class="halves"><section class="half">${message()}
+  return `${header('', asStudent(me))}<main class="halves"><section class="half">${message()}
     <div class="stack">${title('Who’s living with you?')}<p class="soft">Invite up to two people. We’ll hold their beds${setup.hours ? ` for ${plural(setup.hours, 'hour')}` : ''}.</p></div>
     ${more ? `<div class="stack" style="gap:12px"><div class="search">${icon('search')}<input id="search" class="input" data-field="search" aria-label="Search students by name" placeholder="Search by name" autocomplete="off" value="${esc(ui.search)}"></div>${results(me)}</div>` : '<p>You’ve invited everyone you can for this room.</p>'}
     <div>${button('Finish', 'home', { main: true })}</div></section>
@@ -241,13 +277,13 @@ screens.roommates = () => {
 
 screens.home = () => {
   const me = student(ui.student);
-  return `${header(adminLink())}<main class="single">${message()}${title(`You’re all set, ${first(me)}`)}${myRoom(me, true)}
+  return `${header('', asStudent(me))}<main class="single">${message()}${title(`You’re all set, ${first(me)}`)}${myRoom(me, true)}
     <div class="stack" style="gap:0">${canInvite(me) ? link('Invite a roommate', 'roommates') : ''}${link('Choose a different room', 'move')}${link('Give up this room', 'askGiveUp')}</div></main>`;
 };
 
 screens.waiting = () => {
-  const me = student(ui.student), place = state.waiting.indexOf(me.id) + 1;
-  return `${header(adminLink())}<main class="single"><div class="mine sky"><div><div>Your place on the waiting list</div><div class="big">${nth(place)}</div></div></div>
+  const me = student(ui.student), place = state.waiting.indexOf(me.id) + 1, before = place - 1;
+  return `${header('', asStudent(me))}<main class="single"><div class="mine sky"><div><div>Your place on the waiting list</div><div class="big">${nth(place)}</div><div>${before ? `${plural(before, 'person is', 'people are')} ahead of you` : 'You’re first in line'}</div></div></div>
     <div class="stack">${title(`No ${BRANCHES[me.branch]} seats left yet`)}<p class="soft">${state.finalRound ? 'You’ll get a turn if someone gives up their room.' : 'You’ll get a turn when a seat opens up, or in the final round once everyone has been called.'}</p></div>${link('Leave the waiting list', 'decline')}</main>`;
 };
 
@@ -283,9 +319,10 @@ function go(view, extra = {}) {
 }
 
 function refresh() {
+  fresh = false;
   state = engine.state();
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ csv, isSample, setup, session: engine.save() }));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ csv, isSample, setup, shortlists, session: engine.save() }));
     saved = true;
   } catch { saved = false; }
 }
@@ -302,7 +339,23 @@ function act(action, a, b, done) {
 function openChoose(id) {
   const invited = state.holds.find((h) => h.id === id);
   say('');
-  go('choose', { student: id, room: invited ? invited.room : 0, floor: invited ? Math.floor(invited.room / 100) : ui.floor });
+  const room = invited ? invited.room : shortlist(student(id)).find((no) => engine.canTake(id, no)) || 0;
+  go('choose', { student: id, room, floor: room ? Math.floor(room / 100) : ui.floor });
+}
+
+// A half-full hostel, the same one every time. This seed gives a waiting list, and stops
+// at a student who has an invitation and could still invite someone too.
+const SEED = 1320;
+function makeDemo(seed = SEED) {
+  loadList(SAMPLE_CSV, true);
+  setup = firstSetup();
+  shortlists = {};
+  engine.start(setup);
+  state = engine.state();
+  const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  play(26, random);
+  for (let i = 0; i < 20 && !(state.next && engine.hasSeat(state.next) && state.holds.some((h) => h.id === state.next)); i++) play(1, random);
+  fresh = true;
 }
 
 function loadList(text, sample) {
@@ -328,8 +381,36 @@ const on = {
   start: () => { if (engine.start(setup)) { refresh(); say('Allocation started'); go('dashboard', { floor: 1 }); } },
   floor: (v) => { ui.floor = +v; },
 
-  dashboard: () => { say(''); go('dashboard'); },
+  intro: () => {
+    if (!state && !isSample) return;            // don't throw away a list that is being set up
+    if (!state) makeDemo();
+    say('');
+    go('start');
+  },
+  beStudent: () => {
+    if (fresh) refresh();
+    if (engine.hasSeat(state.next)) openChoose(state.next);
+    else on.call(state.next);
+  },
+  peek: (id) => {
+    if (fresh) refresh();
+    const line = state.students.filter((s) => s.status === STATUS.pending && s.id !== state.next);
+    const s = id ? student(+id) : line[Math.min(3, line.length - 1)] || student(state.next);
+    say('');
+    go('queue', { student: s.id });
+  },
+  save: (v) => {
+    const me = student(ui.student), no = +v, mine = shortlist(me);
+    shortlists[me.mis] = mine.includes(no) ? mine.filter((x) => x !== no) : [...mine, no].slice(0, SHORTLIST);
+    refresh();
+  },
+  own: () => { if (fresh) { state = null; fresh = false; go('setup', { step: 3 }); } else on.askReset(); },
+  askDemo: () => ask('Start a fresh demo?', 'This clears the current session, including every room and invitation. It can’t be undone.', 'Start a fresh demo', 'demo'),
+  demo: () => { forget(); makeDemo(); say(''); go('start'); },
+
+  dashboard: () => { if (fresh) refresh(); say(''); go('dashboard'); },
   call: (id) => { say(''); go('confirm', { student: +id, tries: 3 }); },
+  skip: (id) => act('skip', +id, 0, `${esc(student(+id).name)} was skipped. You can call them again later`),
   finalRound: () => act('finalRound', 0, 0, 'The final round is open'),
   undo: () => { if (act('undo', 0, 0, 'Last step undone')) ui.picked = []; },
   recall: (id) => act('recall', +id, 0, `${esc(student(+id).name)} is back in line`),
@@ -339,6 +420,7 @@ const on = {
   room: (v) => {
     const no = +v;
     say('');
+    if (ui.view === 'queue') { on.save(v); return; }
     if (ui.view === 'choose') ui.room = ui.room === no ? 0 : no;
     else if (ui.picked.includes(no)) ui.picked = ui.picked.filter((r) => r !== no);
     else ui.picked = ui.picked.length === 2 ? [no] : [...ui.picked, no];
@@ -365,10 +447,8 @@ const on = {
     if (s.status === STATUS.allocated) { say(''); go('home', { student: s.id }); }
     else if (s.id === state.next) openChoose(s.id);
     else if (s.status === STATUS.waiting) go('waiting', { student: s.id });
-    else if (s.status === STATUS.pending) {
-      const ahead = state.students.filter((x) => x.id < s.id && x.status === STATUS.pending).length;
-      ui.problem = `It’s not your turn yet, ${first(s)}. ${ahead ? `${plural(ahead, 'student is', 'students are')} ahead of you.` : 'You’re next.'}`;
-    } else ui.problem = 'You’re not in line for a room. Ask the hostel office to call you again.';
+    else if (s.status === STATUS.pending) go('queue', { student: s.id });
+    else ui.problem = 'You’re not in line for a room. Ask the hostel office to call you again.';
   },
 
   take: () => {
@@ -386,7 +466,7 @@ const on = {
   askGiveUp: () => ask(`Give up room ${student(ui.student).room}?`, 'The seat goes to the next person waiting. The hostel office can put you back in line later, but not in this room.', 'Give up my room', 'giveUp'),
   giveUp: () => { const s = student(ui.student); if (act('cancel', s.id, 0, `${esc(s.name)} gave up room ${s.room}`)) go('dashboard'); },
   askReset: () => ask('Start over?', 'This clears every room, invitation and the waiting list. It can’t be undone.', 'Clear everything', 'reset'),
-  reset: () => { state = null; try { localStorage.removeItem(SAVE_KEY); } catch { /* nothing was stored */ } roster = engine.loadStudents(csv); say(''); go('setup', { step: 3 }); },
+  reset: () => { state = null; shortlists = {}; forget(); roster = engine.loadStudents(csv); say(''); go('setup', { step: 3 }); },
   close: () => {},
   export: () => {
     const quote = (s) => `"${(/^[=+\-@]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;   // no formulas in spreadsheets
@@ -398,30 +478,39 @@ const on = {
   },
 };
 
+function forget() {
+  try { localStorage.removeItem(SAVE_KEY); } catch { /* nothing was stored */ }
+}
+
 function ask(question, detail, yes, action) {
   dialog.innerHTML = `<div class="stack"><h2 id="dialog-title">${question}</h2><p class="soft">${detail}</p><div class="row">${button(yes, action, { main: true })}${button('Cancel', 'close')}</div></div>`;
   dialog.showModal();
 }
 
 // Demo helper: plays the next turns with random but valid choices
-function autofill(turns) {
-  const pick = (list) => list[Math.floor(Math.random() * list.length)];
+function play(turns, random) {
+  const pick = (list) => list[Math.floor(random() * list.length)];
   let given = 0;
   for (let i = 0; i < turns && state.next; i++) {
     const id = state.next;
     if (!engine.hasSeat(id)) engine.act('waitlist', id);
-    else if (Math.random() < 0.07) engine.act('decline', id);
+    else if (random() < 0.07) engine.act('decline', id);
     else {
       const invited = state.holds.filter((h) => h.id === id).map((h) => h.room);
       const rooms = [];
       for (let f = 1; f <= state.floors; f++) for (let r = 1; r <= state.rooms; r++) if (engine.canTake(id, f * 100 + r)) rooms.push(f * 100 + r);
-      if (engine.act('assign', id, invited.length && Math.random() < 0.8 ? pick(invited) : pick(rooms)) === '') given++;
+      if (engine.act('assign', id, invited.length && random() < 0.8 ? pick(invited) : pick(rooms)) === '') given++;
       state = engine.state();
       const below = state.students.filter((s) => s.id > id && s.id < id + 25 && s.status === STATUS.pending);
-      if (below.length && Math.random() < 0.6) engine.act('invite', id, pick(below).id);
+      if (below.length && random() < 0.6) engine.act('invite', id, pick(below).id);
     }
     state = engine.state();
   }
+  return given;
+}
+
+function autofill(turns) {
+  const given = play(turns, Math.random);
   refresh();
   ui.picked = [];
   say(`${plural(given, 'student')} given a room`);
@@ -485,14 +574,15 @@ setInterval(() => {
   }
   let old = null;
   try { old = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch { /* start fresh */ }
-  loadList(SAMPLE_CSV, true);
   if (old && typeof old.csv === 'string' && typeof old.session === 'string') {
+    csv = SAMPLE_CSV;
     loadList(old.csv, old.isSample === true);
     if (engine.restore(old.session)) {
       state = engine.state();
       setup = { floors: state.floors, rooms: state.rooms, seats: state.seats, reserved: state.reserved, hours: old.setup?.hours ?? 24 };
-      ui.view = 'dashboard';
+      if (old.shortlists && typeof old.shortlists === 'object') shortlists = old.shortlists;
     }
   }
+  if (!state) makeDemo();
   draw();
 })();
