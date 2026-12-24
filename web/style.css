@@ -156,6 +156,7 @@ dialog::backdrop { background: rgba(69, 63, 92, .35); }
 dialog .stack { gap: 16px; }
 dialog textarea { width: 100%; height: 200px; padding: 12px; border: 1.25px solid var(--line); border-radius: 12px; background: #fff; font: 14px/20px ui-monospace, monospace; }
 
+@media (max-width: 1099px) { .panel { max-width: none; } }
 @media (max-width: 760px) {
   h1 { font-size: 32px; line-height: 36px; }
   .top { min-height: 58px; padding: 8px 16px; }

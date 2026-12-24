@@ -6,6 +6,8 @@ A merit-based hostel room allocation system built in C as a DSA semester project
 
 ## Web version
 
+**Live demo: https://hostel-allocation-demo.vercel.app**
+
 The `web` folder is a full app on top of the same C code, compiled to WebAssembly. Open `web/index.html` in a browser; there is nothing to install and no server. The hostel is drawn as a floor plan, students pick a room and invite roommates on it, and the admin sees seats, the waiting list and room swaps. Sessions are kept in that browser only, and the sample students are made up.
 
 ---
