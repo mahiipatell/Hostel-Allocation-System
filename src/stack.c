@@ -1,52 +1,49 @@
-#include <stdio.h>
-#include <stdlib.h>
-#include "../include/setting_up.h"
 #include "../include/stack.h"
 
-
-// Function to initialize the stack with a given size
-void init_stack(stack* s, int size) {
-    s->student_stack = (student_node*) malloc(size * sizeof(student_node));  // Allocate memory for student array
+void init_stack(stack *s, int size) {
+    s->student_stack = malloc((size > 0 ? size : 1) * sizeof(student_node));
     if (s->student_stack == NULL) {
-        printf("Memory allocation failed\n");
+        fprintf(stderr, "Memory allocation failed\n");
         exit(1);
     }
     s->top = -1;
     s->max_size = size;
 }
 
-// Function to check if the stack is full, return 1 if full 0 if empty
-int is_stack_full(stack* s) {
-    if(s->top == s->max_size - 1){
-        return 1;
-    }
-    return 0;
+void free_stack(stack *s) {
+    free(s->student_stack);
+    s->student_stack = NULL;
+    s->top = -1;
+    s->max_size = 0;
 }
 
-// Function to check if the stack is empty, return 1 if empty 0 if full
-int is_empty_stack(stack* s) {
-    if(s->top == -1){
-        return 1;
-    }
-    return 0;
+int is_stack_full(stack *s) { return s->top == s->max_size - 1; }
+
+int is_empty_stack(stack *s) { return s->top == -1; }
+
+bool push(stack *s, student_node sn) {
+    if (is_stack_full(s)) return false;
+    s->student_stack[++s->top] = sn;
+    return true;
 }
 
-// Function to push a student onto the stack
-void push(stack* s, student_node sn) {
-        s->student_stack[++(s->top)] = sn;  // Add student to stack
+bool pop(stack *s, student_node *out) {
+    if (is_empty_stack(s)) return false;
+    *out = s->student_stack[s->top--];
+    return true;
 }
 
-// Function to print the contents of the stack
-void print_stack(stack s) {
-    if (is_empty_stack(&s)) {
-        printf("The stack is empty.\n");
-        return;
+// Pops onto a second stack until the student is found, then pushes the rest back
+bool remove_from_stack(stack *s, unsigned int merit_no) {
+    stack temp;
+    student_node sn;
+    bool found = false;
+    init_stack(&temp, s->max_size);
+    while (!found && pop(s, &sn)) {
+        if (sn.merit_no == merit_no) found = true;
+        else push(&temp, sn);
     }
-
-    printf("Stack contents (from top to bottom):\n");
-    for (int i = s.top; i >= 0; i--) {
-        student_node sn = s.student_stack[i];
-        printf("Merit No: %u, Name: %s\n",
-               sn.merit_no, sn.name);
-    }
+    while (pop(&temp, &sn)) push(s, sn);
+    free_stack(&temp);
+    return found;
 }

@@ -4,24 +4,22 @@
 #include <stdbool.h>
 #include "setting_up.h"
 
-// Define the structure for a queue node (which will hold a student_node)
 typedef struct queue_node {
-    student_node *student;          // Pointer to the student_node
-    struct queue_node *next;        // Pointer to the next queue_node
-    struct queue_node *prev;        // Pointer to the previous queue_node (doubly linked)
+    student_node *student;
+    struct queue_node *next;
+    struct queue_node *prev;
 } queue_node;
 
-// Define the queue structure itself
 typedef struct {
-    queue_node *front;  // Pointer to the front node of the queue
-    queue_node *rear;   // Pointer to the rear node of the queue
+    queue_node *front;
+    queue_node *rear;
 } queue;
 
-// Function prototypes
 void init_queue(queue *q);
 bool enqueue(queue *q, student_node *value);
-student_node* dequeue(queue *q, bool *success);
+student_node *dequeue(queue *q, bool *success);
+bool remove_from_queue(queue *q, unsigned int merit_no);  // student left the waiting list
 bool is_empty_queue(queue *q);
-void print_queue(queue *q);
+void free_queue(queue *q);
 
 #endif // QUEUE_H

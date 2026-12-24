@@ -1,13 +1,22 @@
-#include "setting_up.h"
-// Stack structure that will hold how many spaces for each branch and category
-typedef struct stack {
-    student_node* student_stack;  // Pointer to dynamically allocated array of students
-    int top;                   // Index of the top element in the stack
-    int max_size;              // Maximum size of the stack
-}stack;
+#ifndef STACK_H
+#define STACK_H
 
-void init_stack(stack* s, int size);
-int is_stack_full(stack* s);
-int is_empty_stack(stack* s);
-void push(stack* s, student_node sn);
-void print_stack(stack s);
+#include <stdbool.h>
+#include "setting_up.h"
+
+// Seat counter for one branch + category: full when every seat is taken
+typedef struct stack {
+    student_node *student_stack;
+    int top;
+    int max_size;
+} stack;
+
+void init_stack(stack *s, int size);
+void free_stack(stack *s);
+int is_stack_full(stack *s);
+int is_empty_stack(stack *s);
+bool push(stack *s, student_node sn);
+bool pop(stack *s, student_node *out);
+bool remove_from_stack(stack *s, unsigned int merit_no);  // frees a seat, keeps the order
+
+#endif // STACK_H

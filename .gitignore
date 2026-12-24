@@ -17,3 +17,5 @@ Thumbs.db
 bin/
 
 allocations.dat
+allocations.dat.old
+*.tmp

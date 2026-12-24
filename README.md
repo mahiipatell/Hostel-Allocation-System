@@ -6,12 +6,14 @@ A merit-based hostel room allocation system built in C as a DSA semester project
 
 ## Features
 
-- **Z-score merit ranking** — CGPA is normalized per branch before ranking, so a 8.5 in Mechanical and a 8.5 in Computer are fairly compared across departments
-- **Branch quota enforcement** — separate open and reserved seat counters per branch; quota is checked at both the main allocation phase and the waiting list phase
-- **Roommate preference system** — higher-merit students pick a room and nominate two roommates by merit number; nominees see the invitation when their turn comes and can accept or pick elsewhere
-- **Waiting list** — students who exceed branch quota are queued (FIFO) and allocated to remaining room capacity in a second pass
-- **MIS verification** — 3-attempt identity check per student before allocation; admin override available for testing
-- **Two-phase allocation** — main loop processes students in merit order, followed by a separate waiting list loop for overflow students
+- **Z-score merit ranking**: CGPA is normalized per branch, so an 8.5 in Mechanical and an 8.5 in Computer are compared fairly
+- **Branch quotas**: separate open and reserved seat counters for each branch
+- **Roommate invitations**: students can invite up to two lower-ranked students, which holds a bed for them. Invitations lapse after a set number of hours
+- **Waiting list**: when a room is cancelled, the seat is offered to the first eligible waiting student before anyone else is called
+- **Final round**: once everyone has been called, unused seats open up to other branches. Unused reserved seats only go to reserved students
+- **MIS check**: three attempts, then the student is skipped. The admin can recall them later
+- **Swap, cancel, recall and undo** for the admin (undo covers the last 50 changes)
+- **Autosave**: the session is saved after every step and picks up where it stopped
 
 ---
 
@@ -19,165 +21,77 @@ A merit-based hostel room allocation system built in C as a DSA semester project
 
 | Structure | Role | Why |
 |---|---|---|
-| Doubly Linked List | Student roster (merit order) | Bidirectional traversal; efficient insert at end and node removal |
-| Hash Table (chaining) | Room allocation (`fixed_rooms`, `hold_rooms`) | O(1) room lookup by room number; chaining handles multiple students per room |
-| Stack × 6 | Branch + category quota counters | One stack per branch per category (open/reserved); full when `top == max_size - 1` |
-| Queue | Waiting list | FIFO order preserved so earlier-merit students in the waitlist are served first |
+| Doubly linked list | Students in merit order | Tail insert in O(1), easy traversal in rank order |
+| Hash table (chaining) | Allotted rooms and held beds | Room number maps straight to its bucket; each chain holds at most 3 students |
+| Stack x 6 | Seat counters per branch and category | Full when `top == max_size - 1`; a cancelled seat is removed using a second stack |
+| Queue | Waiting list | First in, first out |
+
+A pointer diagram is in `docs/pointer diagram.drawio` (open with [draw.io](https://app.diagrams.net)). It shows the original design.
 
 ---
 
-## System Architecture
+## Setup
 
-> Architecture diagram: `docs/pointer_diagram.drawio`  
-> Open with [draw.io](https://app.diagrams.net) to view the full pointer diagram including hash table structure, DLL traversal, and stack/queue flows.
+Needs GCC and Make. Run these from the project folder:
 
-### Data flow
+```bash
+make          # builds bin/hostel
+./bin/hostel
+make test     # runs the unit and full-flow tests
+make clean
+```
+
+Without Make:
+
+```bash
+gcc -std=c11 -I include src/main.c src/allocation.c src/hash.c src/linked_list.c src/queue.c src/stack.c src/data_to_sorted_csv.c src/sorted_csv_to_dll.c -o hostel -lm
+./hostel
+```
+
+The program reads `data/student_data.csv` and writes `sorted_students.csv`, `allocated_rooms.csv` and `allocations.dat` (the saved session). Delete `allocations.dat` to start again.
+
+### Input format
+
+One student per line, no header row:
 
 ```
-student_data.csv
-      │
-      ▼
-Z-score sort (per branch mean + stddev)
-      │
-      ▼
-sorted_students.csv
-      │
-      ▼
-Doubly Linked List (merit order, head = rank 1)
-      │
-      ├──► Main allocation loop (merit order)
-      │         │
-      │         ├── Branch quota check (stack)
-      │         ├── Hold room check (hold_rooms hash table)
-      │         ├── Room selection → fixed_rooms hash table
-      │         └── Quota full → waiting_list queue
-      │
-      └──► Waiting list loop
-                │
-                ├── Re-check branch quota
-                ├── Pick from incomplete rooms
-                └── Append to fixed_rooms
-                      │
-                      ▼
-              allocated_rooms.csv
+-1,Siddharth Soman,612303004,computer,open,7.8
 ```
+
+The columns are serial, name, MIS, branch (`computer`, `mechanical`, `electrical`), category (`open`, `reserved`) and CGPA (0 to 10). Rows with a mistake or a repeated MIS are reported and skipped.
 
 ---
+
+## Architecture
+
+```
+student_data.csv -> z-score ranking -> sorted_students.csv -> linked list
+                                                                  |
+main.c (terminal menu)  ->  allocation.c (all rules)  ->  hash tables, stacks, queue
+                                      |
+                       allocations.dat, allocated_rooms.csv
+```
+
+`allocation.c` never prints or reads the keyboard, so another interface can use the same rules. Every change either happens completely or is refused with a reason.
 
 ## Project Structure
 
 ```
-hostel-allocation-system/
-├── src/
-│   ├── test.c                  # Main program — full allocation flow
-│   ├── hash.c                  # Hash table (room allocation + hold system)
-│   ├── linked_list.c           # Doubly linked list operations
-│   ├── queue.c                 # Queue (waiting list)
-│   ├── stack.c                 # Stack (branch/category quota counters)
-│   ├── logistic.c              # Admin logistics input handler
-│   ├── data_to_sorted_csv.c    # CSV reader + z-score ranker + sorter
-│   └── sorted_csv_to_dll.c     # Sorted CSV to DLL loader
-├── include/
-│   ├── setting_up.h            # Core structs (student_node, student_node_dll)
-│   ├── hash.h
-│   ├── linked_list.h
-│   ├── queue.h
-│   └── stack.h
-├── data/
-│   └── student_data.csv        # Sample input (60 students, 3 branches)
-├── docs/
-│   └── pointer_diagram.drawio  # System architecture diagram
-├── .gitignore
-└── README.md
+include/                  headers
+src/main.c                terminal interface
+src/allocation.c          allocation rules, undo, saving
+src/hash.c                rooms and held beds
+src/linked_list.c         student list
+src/queue.c               waiting list
+src/stack.c               seat counters
+src/data_to_sorted_csv.c  reads and ranks the students
+src/sorted_csv_to_dll.c   sorted CSV to linked list
+src/test_units.c          tests
+data/student_data.csv     sample input (12 students, 3 branches)
 ```
 
----
+## Limits
 
-## How to Build and Run
-
-**Requirements:** GCC, `-lm` flag (for `math.h`)
-
-```bash
-# Compile (run from the src/ directory)
-gcc test.c hash.c linked_list.c queue.c stack.c logistic.c \
-    data_to_sorted_csv.c sorted_csv_to_dll.c \
-    -o hostel -lm
-
-# Run
-./hostel
-```
-
-**On Windows (MinGW/GCC):**
-```bash
-gcc test.c hash.c linked_list.c queue.c stack.c logistic.c ^
-    data_to_sorted_csv.c sorted_csv_to_dll.c ^
-    -o hostel.exe -lm
-hostel.exe
-```
-
----
-
-## Input Format
-
-**`student_data.csv`** — one student per line, no header row:
-```
-<serial>,<name>,<MIS>,<branch>,<category>,<cgpa>
--1,Siddharth Soman,612303004,computer,open,7.8
--1,Ravi Rao,612310001,mechanical,open,8.88
--1,Priya Nair,612320003,electrical,reserved,9.1
-```
-
-Valid values:
-- `branch`: `computer`, `mechanical`, `electrical` (lowercase)
-- `category`: `open`, `reserved` (lowercase)
-- `cgpa`: float between 0.0 and 10.0
-
----
-
-## Sample Admin Input (when prompted)
-
-```
-ADMIN ONLY
-Enter the number of floors: 3
-Enter the number of rooms on a floor: 20
-Enter the total number of students: 60
-Enter the total number of branches: 3
-Enter the number of seats for Computer: 30
-Enter the number of seats for Mechanical: 20
-Enter the number of seats for Electrical: 10
-Enter the reserved seats for Computer: 5
-Enter the reserved seats for Mechanical: 4
-Enter the reserved seats for Electrical: 2
-```
-
-Room numbers follow the pattern `X01–X20` where X is the floor number (e.g., Floor 1: rooms 101–120).
-
----
-
-## Allocation Flow (Student's Perspective)
-
-1. Students are called in merit order (rank 1 first)
-2. Each student is asked if they want a hostel room
-3. MIS number is verified (3 attempts; admin override: `1234`)
-4. If a higher-merit student nominated them as a roommate, they see the room offer and can accept or decline
-5. If no hold offer or declined, empty rooms are displayed and the student picks one
-6. The student nominates 2 roommates by merit number (must be lower merit than theirs)
-7. Allocation is written to `allocated_rooms.csv`
-
----
-
-## Branches
-
-| Branch | Description |
-|---|---|
-| `main` | Stable version — all 4 bugs fixed, clean structure |
-| `optimization` | Iterative improvements — richer hold display (shows who nominated you), `append_to_hash` return value for error handling, admin MIS override |
-
----
-
-## Known Limitations
-
-- Room numbering is fixed to floors 1–3, rooms X01–X20 (not yet configurable at runtime)
-- Branch names are case-sensitive (`computer`, not `Computer`)
-- No persistent state — allocation resets on each run
-- `student_data.csv` must be placed in the directory from which the executable is run
+- Up to 1000 students, 9 floors and 20 rooms per floor
+- Every room has 3 beds, and the three branches are fixed
+- An MIS number is an identity check, not a password
