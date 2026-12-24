@@ -44,6 +44,7 @@ typedef struct student_node_dll {
 // student_data.csv -> ranked array -> sorted_students.csv
 int branch_index(const char *branch);   // -1 if the branch is unknown
 void calculate_statistics(student_node *students, int count, const char *branch, float *mean, float *stddev);
+const char *add_student(student_node *students, int *count, const char *line);  // NULL = added
 int read_students(const char *filename, student_node *students);
 void calculate_weighted_cgpa(student_node *students, int count);
 int compare_students(const void *a, const void *b);

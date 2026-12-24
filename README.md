@@ -1,6 +1,12 @@
 # Hostel Allocation System
 
-A merit-based hostel room allocation system built in C as a DSA semester project. Students are ranked by branch-normalized CGPA (z-score), then allocated rooms through an interactive terminal session with MIS-based identity verification, roommate preference selection, and a waiting list for quota overflow.
+A merit-based hostel room allocation system built in C as a DSA semester project. Students are ranked by branch-normalized CGPA (z-score), then allocated rooms through a web app or a terminal session with MIS-based identity verification, roommate preference selection, and a waiting list for quota overflow.
+
+---
+
+## Web version
+
+The `web` folder is a full app on top of the same C code, compiled to WebAssembly. Open `web/index.html` in a browser; there is nothing to install and no server. The hostel is drawn as a floor plan, students pick a room and invite roommates on it, and the admin sees seats, the waiting list and room swaps. Sessions are kept in that browser only, and the sample students are made up.
 
 ---
 
@@ -38,6 +44,7 @@ Needs GCC and Make. Run these from the project folder:
 make          # builds bin/hostel
 ./bin/hostel
 make test     # runs the unit and full-flow tests
+make web      # rebuilds the web engine (needs Python and: pip install ziglang)
 make clean
 ```
 
@@ -86,12 +93,17 @@ src/queue.c               waiting list
 src/stack.c               seat counters
 src/data_to_sorted_csv.c  reads and ranks the students
 src/sorted_csv_to_dll.c   sorted CSV to linked list
+src/web.c                 bridge between the browser and allocation.c
 src/test_units.c          tests
-data/student_data.csv     sample input (12 students, 3 branches)
+web/                      the web app: app.js draws the screens, engine.js calls the C code
+tools/pack_web.py         packs the compiled engine and sample list for the page
+data/student_data.csv     sample input for the terminal (12 students)
+data/sample_60.csv        sample input for the web app (60 made-up students)
 ```
 
 ## Limits
 
 - Up to 1000 students, 9 floors and 20 rooms per floor
 - Every room has 3 beds, and the three branches are fixed
-- An MIS number is an identity check, not a password
+- An MIS number is an identity check, not a password. In the web version everything runs on one device, so it is a demo, not a secure system
+- The Anek Latin font is by Ek Type, under the SIL Open Font License

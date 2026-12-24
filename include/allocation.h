@@ -69,6 +69,7 @@ int alloc_free_beds(allocation *a, int room);                 // not lived in an
 bool alloc_can_take(allocation *a, unsigned int merit_no, int room);
 
 alloc_result alloc_assign(allocation *a, unsigned int merit_no, int room);
+alloc_result alloc_change_room(allocation *a, unsigned int merit_no, int room);
 alloc_result alloc_waitlist(allocation *a, unsigned int merit_no);
 alloc_result alloc_decline(allocation *a, unsigned int merit_no);
 alloc_result alloc_skip(allocation *a, unsigned int merit_no);

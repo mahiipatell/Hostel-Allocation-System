@@ -190,6 +190,17 @@ bool alloc_can_take(allocation *a, unsigned int merit_no, int room) {
 
 /* ---------- changes: each one either happens completely or not at all ---------- */
 
+// Drops the student's own invitations and, if only held beds are left, the newest hold
+static void make_space(allocation *a, unsigned int merit_no, int room) {
+    int i = room_index(a, room);
+    if (find_in_bucket(a->hold_rooms, i, merit_no) == NULL && alloc_free_beds(a, room) == 0) {
+        student_node *last = a->hold_rooms->table[i];
+        while (last->next != NULL) last = last->next;
+        remove_from_bucket(a->hold_rooms, i, last->merit_no);
+    }
+    remove_from_hash(a->hold_rooms, merit_no);
+}
+
 alloc_result alloc_assign(allocation *a, unsigned int merit_no, int room) {
     student_node *s = search_merit(&a->students, merit_no);
     if (s == NULL) return ERR_NO_STUDENT;
@@ -200,15 +211,26 @@ alloc_result alloc_assign(allocation *a, unsigned int merit_no, int room) {
     if (r != ALLOC_OK) return r;
 
     remember(a, alloc_serialize(a));
-    int i = room_index(a, room);
-    if (find_in_bucket(a->hold_rooms, i, merit_no) == NULL && alloc_free_beds(a, room) == 0) {
-        student_node *last = a->hold_rooms->table[i];   // give up the newest hold
-        while (last->next != NULL) last = last->next;
-        remove_from_bucket(a->hold_rooms, i, last->merit_no);
-    }
-    remove_from_hash(a->hold_rooms, merit_no);
+    make_space(a, merit_no, room);
     remove_from_queue(&a->waiting_list, merit_no);
     place(a, s, seat, room);
+    return ALLOC_OK;
+}
+
+// Another room, same seat. Invitations to the old room are withdrawn.
+alloc_result alloc_change_room(allocation *a, unsigned int merit_no, int room) {
+    student_node *s = search_merit(&a->students, merit_no);
+    if (s == NULL) return ERR_NO_STUDENT;
+    if (s->status != ST_ALLOCATED || s->room_no == room) return ERR_WRONG_STATUS;
+    alloc_result r = check_room(a, merit_no, room);
+    if (r != ALLOC_OK) return r;
+
+    remember(a, alloc_serialize(a));
+    release_holds_by(a, merit_no);
+    remove_from_hash(a->fixed_rooms, merit_no);
+    if (count_in_bucket(a->hold_rooms, room_index(a, room)) > 0) make_space(a, merit_no, room);
+    s->room_no = room;
+    append_to_hash(a->fixed_rooms, room_index(a, room), info_from_merit_no(&a->students, merit_no));
     return ALLOC_OK;
 }
 

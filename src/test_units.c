@@ -364,6 +364,24 @@ void test_swap_and_undo() {
     PASS();
 }
 
+void test_change_room() {
+    TEST("changing rooms keeps the seat, drops old invitations");
+    allocation *a = hostel(8, (alloc_config){1, 5, {8, 0, 0}, {0, 0, 0}, 0});
+    alloc_assign(a, 1, 101);
+    alloc_invite(a, 1, 5, 0);
+    for (int i = 2; i <= 4; i++) alloc_assign(a, i, 102);
+    assert(alloc_change_room(a, 1, 102) == ERR_ROOM_FULL);
+    assert(alloc_change_room(a, 1, 101) == ERR_WRONG_STATUS);
+    assert(alloc_change_room(a, 5, 103) == ERR_WRONG_STATUS);
+    assert(alloc_change_room(a, 1, 103) == ALLOC_OK);
+    assert(alloc_free_beds(a, 101) == 3 && alloc_free_beds(a, 103) == 2);
+    assert(a->seats[0].top + 1 == 4);
+    assert(alloc_undo(a) == ALLOC_OK);
+    assert(alloc_free_beds(a, 101) == 1);
+    alloc_free(a);
+    PASS();
+}
+
 void test_save_and_damaged_file() {
     TEST("save/load round trip, damaged data refused");
     alloc_config cfg = {1, 5, {4, 0, 0}, {1, 0, 0}, 5};
@@ -476,7 +494,7 @@ void test_random_sessions() {
             }
             char *before = alloc_serialize(a);
             alloc_result r = ALLOC_OK;
-            int action = rand() % 14;
+            int action = rand() % 15;
             switch (action) {
                 case 0: r = alloc_waitlist(a, m); break;
                 case 1: r = alloc_decline(a, m); break;
@@ -488,6 +506,7 @@ void test_random_sessions() {
                 case 7: r = alloc_reject_invite(a, m, room); break;
                 case 8: case 9: r = alloc_invite(a, n, m, now); break;
                 case 10: alloc_undo(a); break;
+                case 14: r = alloc_change_room(a, m, room); break;
                 default: r = alloc_assign(a, m, room); break;
             }
             check_rules(a);
@@ -546,6 +565,7 @@ int main() {
     test_waiting_list();
     test_final_round();
     test_swap_and_undo();
+    test_change_room();
     test_save_and_damaged_file();
     test_csv_input();
     test_random_sessions();
